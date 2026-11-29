@@ -493,7 +493,8 @@ function tvdeckService() {
 
   // getAppsInfo takes ~5 s on a TV (it returns ~370 entries), so the list is
   // cached in memory and on disk, served instantly, and refreshed behind.
-  var APPS_FILE = fs.existsSync(SHARE_DIR) ? SHARE_DIR + '/tvdeck-apps.json' : pathLib.resolve('.tvdeck-apps.json');
+  // -v2: icons now prefer the Smart Hub logos (bestIcon), so ignore lists cached before that.
+  var APPS_FILE = fs.existsSync(SHARE_DIR) ? SHARE_DIR + '/tvdeck-apps-v2.json' : pathLib.resolve('.tvdeck-apps-v2.json');
   var appsCache = { at: 0, apps: null, pending: null };
   var APPS_MAX_AGE = 60 * 1000;
 
@@ -522,6 +523,29 @@ function tvdeckService() {
     return refreshApps();
   }
 
+  // Many apps report an empty or unreadable iconPath (seen on a 2019 TV), which left
+  // them as plain glyph tiles. Smart Hub keeps a 250x250 logo per app here, keyed by
+  // package id (most apps), full app id (e.g. AprZAARz4r.Jellyfin) or a short name.
+  var FIRST_SCREEN = '/opt/share/webappservice/apps_icon/FirstScreen/';
+  var FIRST_SCREEN_ALIASES = { 'org.tizen.browser': 'webbrowser' };
+
+  function bestIcon(info) {
+    var id = String(info.id || '');
+    var pkg = info.packageId || id.split('.')[0];
+    var candidates = [];
+    if (FIRST_SCREEN_ALIASES[id]) candidates.push(FIRST_SCREEN + FIRST_SCREEN_ALIASES[id] + '/250x250.png');
+    candidates.push(FIRST_SCREEN + pkg + '/250x250.png', FIRST_SCREEN + id + '/250x250.png');
+    if (info.iconPath) candidates.push(iconFile(info.iconPath));
+    for (var i = 0; i < candidates.length; i++) {
+      try { if (fs.existsSync(candidates[i])) return candidates[i]; } catch (e) { /* unreadable */ }
+    }
+    return info.iconPath ? iconFile(info.iconPath) : '';
+  }
+
+  function iconFile(p) {
+    return decodeURIComponent(String(p).replace(/^file:\/\//, ''));
+  }
+
   function fetchApps() {
     if (!HAS_TIZEN) return Promise.reject(new Error('Tizen API unavailable'));
     return new Promise(function (resolve, reject) {
@@ -530,7 +554,7 @@ function tvdeckService() {
           return {
             id: info.id,
             name: info.name,
-            icon: info.iconPath || '',
+            icon: bestIcon(info),
             categories: info.categories || [],
             show: info.show !== false
           };
