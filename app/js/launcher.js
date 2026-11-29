@@ -92,17 +92,27 @@
 
   /* ---------- Items ---------- */
 
+  // A site's touch icon (most sites serve one at the root); the tile falls back to
+  // the web glyph if it is missing.
+  function webIcon(url) {
+    var m = /^(https?:\/\/[^\/?#]+)/i.exec(url || '');
+    return m ? m[1] + '/apple-touch-icon.png' : '';
+  }
+
   function catalog() {
     var items = {};
     data.apps.forEach(function (app) {
       items['app:' + app.id] = { key: 'app:' + app.id, kind: 'app', name: app.name, icon: app.icon, ref: app,
+        fallbackIcon: Platform.knownArt(app.name),
         category: Categories.categorize(app, Store.get('appCategories')) };
     });
     data.modules.forEach(function (mod) {
-      items['mod:' + mod.fullName] = { key: 'mod:' + mod.fullName, kind: 'mod', name: mod.appName || mod.name, badge: 'Module', ref: mod };
+      items['mod:' + mod.fullName] = { key: 'mod:' + mod.fullName, kind: 'mod', name: mod.appName || mod.name, badge: 'Module', ref: mod,
+        icon: Platform.knownArt(mod.appName || mod.name) };
     });
     Store.get('webLinks').forEach(function (link) {
-      items['web:' + link.url] = { key: 'web:' + link.url, kind: 'web', name: link.name, badge: 'Web', ref: link };
+      items['web:' + link.url] = { key: 'web:' + link.url, kind: 'web', name: link.name, badge: 'Web', ref: link,
+        icon: webIcon(link.url) };
     });
     data.inputs.forEach(function (input) {
       items['key:' + input.key] = { key: 'key:' + input.key, kind: 'key', name: input.name, badge: 'Input', ref: input };
@@ -235,13 +245,16 @@
       art.appendChild(el('div', 'tile-label', item.name));
     }
 
-    var src = Platform.iconUrl(item.icon);
+    var fallback = item.fallbackIcon ? Platform.iconUrl(item.fallbackIcon) : '';
+    var src = Platform.iconUrl(item.icon) || fallback;
     if (src) {
       tile.classList.add('has-art');
       if (iconColors[src]) item.color = iconColors[src];
       var img = el('img', seenIcons[src] ? 'tile-icon loaded' : 'tile-icon');
       img.alt = '';
-      img.crossOrigin = 'anonymous';
+      // Web touch icons often lack CORS headers; load them plainly (colour
+      // sampling then fails quietly) instead of not at all.
+      if (item.kind !== 'web') img.crossOrigin = 'anonymous';
       img.onload = function () {
         seenIcons[src] = true;
         img.classList.add('loaded');
@@ -249,6 +262,8 @@
         if (color) iconColors[src] = color;
         item.img = img;
         item.color = color;
+        // No colour (e.g. a cross-origin web icon): let the backdrop go neutral.
+        if (!color) item.iconFailed = true;
         if (color && color.fullBleed) {
           tile.classList.add('full-bleed');
           if (color.cropSafe) tile.classList.add('safe-crop');
@@ -264,6 +279,12 @@
         if (currentItem() === item) updateShelf();
       };
       img.onerror = function () {
+        // The TV's logo is missing or unreadable: try the bundled artwork once.
+        if (fallback && src !== fallback) {
+          src = fallback;
+          img.src = src;
+          return;
+        }
         item.iconFailed = true;
         showGlyph();
         if (currentItem() === item) updateShelf();

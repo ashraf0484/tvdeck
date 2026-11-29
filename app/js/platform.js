@@ -39,6 +39,20 @@ var Platform = (function () {
     return (window.TVDECK_BASE || '') + 'img/demo/' + name + '.png';
   }
 
+  // Bundled artwork for well-known apps, used on the TV only when the TV has no
+  // readable logo (e.g. Netflix on a 2019 set) and for TizenBrew modules.
+  var KNOWN_ART = {
+    netflix: 'netflix', youtube: 'youtube', tizentube: 'youtube', primevideo: 'prime-video',
+    'disney+': 'disney-plus', disneyplus: 'disney-plus', spotify: 'spotify', stremio: 'stremio',
+    appletv: 'apple-tv', internet: 'internet', dazn: 'dazn', twitch: 'twitch',
+    geforcenow: 'geforce-now', smartthings: 'smartthings', gallery: 'gallery'
+  };
+
+  function knownArt(name) {
+    var key = String(name || '').toLowerCase().split(/\s+[-:–|]\s+/)[0].replace(/[^a-z0-9+]/g, '');
+    return KNOWN_ART[key] ? demoArt(KNOWN_ART[key]) : '';
+  }
+
   var MOCK_APPS = [
     { id: '3201907018807', name: 'Netflix', icon: demoArt('netflix') },
     { id: '111299001912', name: 'YouTube', icon: demoArt('youtube') },
@@ -66,6 +80,9 @@ var Platform = (function () {
 
   function isUserApp(info) {
     if (NEVER_SHOW[info.id]) return false;
+    // Background services that store apps install next to themselves, e.g.
+    // rJeHak5zRg.SpotifyService, 30IKH0OX8U.cwservice ("Aria Video CW BG Service").
+    if (/service$/i.test(info.id) || /\bservice\b/i.test(info.name || '')) return false;
     if (BUILT_IN_APPS[info.id]) return true;
     return info.show !== false && STORE_APP_ID.test(info.id);
   }
@@ -353,6 +370,7 @@ var Platform = (function () {
     service: service,
     sendKey: sendKey,
     iconUrl: iconUrl,
+    knownArt: knownArt,
     setAutoLaunch: setAutoLaunch,
     setServiceAutoLaunch: setServiceAutoLaunch,
     selfModuleName: selfModuleName,
