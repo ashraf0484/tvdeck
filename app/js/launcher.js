@@ -527,6 +527,40 @@
     };
   }
 
+  // The focused app's artwork as a soft backdrop. Blur comes from drawing the art
+  // into a tiny canvas and scaling it up twice (cheap on old TV GPUs, unlike CSS
+  // blur). Drawing a cross-origin image is allowed; only reading pixels is not.
+  var artTiny = document.createElement('canvas');
+  var artMid = document.createElement('canvas');
+  artTiny.width = 12; artTiny.height = 7;
+  artMid.width = 48; artMid.height = 27;
+
+  function paintArt(ctx, canvas, img) {
+    try {
+      var iw = img.naturalWidth, ih = img.naturalHeight;
+      if (!iw || !ih) return;
+      // Cover-fit: crop the centre of the art to 16:9.
+      var sw = iw, sh = iw * 9 / 16;
+      if (sh > ih) { sh = ih; sw = ih * 16 / 9; }
+      var tiny = artTiny.getContext('2d');
+      tiny.clearRect(0, 0, artTiny.width, artTiny.height);
+      tiny.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, artTiny.width, artTiny.height);
+      var mid = artMid.getContext('2d');
+      mid.imageSmoothingEnabled = true;
+      mid.clearRect(0, 0, artMid.width, artMid.height);
+      mid.drawImage(artTiny, 0, 0, artMid.width, artMid.height);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalAlpha = 0.7;
+      ctx.drawImage(artMid, 0, 0, canvas.width, canvas.height);
+      // Keep bright logos (white YouTube/Netflix cards) from washing out the text.
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    } catch (e) { /* keep the plain colour wash */ }
+  }
+
   // Paint once per focused app into a modest 16:9 canvas. A higher-resolution
   // source avoids large blocks on TVs that upscale canvas with poor filtering.
   function setWash(item) {
@@ -535,7 +569,7 @@
       cancelPendingWash();
       return;
     }
-    var key = item && item.color ? item.key : 'neutral';
+    var key = item && (item.color || item.img) ? item.key : 'neutral';
     if (key === washKey) {
       cancelPendingWash();
       return;
@@ -567,6 +601,7 @@
     gradient.addColorStop(1, Icons.shiftHue(c, 22, 0.5));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, next.width, next.height);
+    if (item && item.img) paintArt(ctx, next, item.img);
     next.style.opacity = '1';
     next.classList.add('is-active');
     els.washes[washIndex].style.opacity = '0';

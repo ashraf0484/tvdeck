@@ -958,7 +958,65 @@ function tvdeckService() {
 }
 
 /*
- * Upstream replaced this file at start with the newest copy from the author's
- * GitHub (self-update). Removed in this copy so only the reviewed code here runs.
+ * Startup self-update, from THIS repo only (ashraf0484/tvdeck).
+ *
+ * TizenBrew loads this file through jsDelivr's `@main` alias, which jsDelivr
+ * caches for up to 12 hours (and purges are rate-limited), so pushed fixes were
+ * not reaching the TV. On start, ask GitHub for the newest commit on main, load
+ * this file from that exact commit (an immutable jsDelivr URL) and run it in
+ * place of this copy. Upstream did the same against the original author's repo,
+ * which was removed in this copy; this only ever runs code pushed here. Falls back
+ * to this copy if GitHub or jsDelivr fail or are slow.
  */
-tvdeckService();
+(function () {
+  var REPO = 'ashraf0484/tvdeck';
+  var dev = typeof process !== 'undefined' && process.env && process.env.TV_HOST;
+  if (dev || typeof TVDECK_SERVICE_FRESH !== 'undefined') return tvdeckService();
+
+  var https = require('https');
+  var started = false;
+  function runLocal() {
+    if (started) return;
+    started = true;
+    tvdeckService();
+  }
+  function get(url, headers) {
+    return new Promise(function (resolve, reject) {
+      var req = https.get(url, { headers: headers || {} }, function (res) {
+        var chunks = [];
+        res.on('data', function (c) { chunks.push(c); });
+        res.on('end', function () {
+          var body = Buffer.concat(chunks).toString('utf8');
+          if (res.statusCode === 200) resolve(body); else reject(new Error('HTTP ' + res.statusCode));
+        });
+      });
+      req.on('error', reject);
+      req.setTimeout(6000, function () { req.abort(); reject(new Error('timeout')); });
+    });
+  }
+
+  setTimeout(runLocal, 10000); // never stay down because GitHub is slow
+  get('https://api.github.com/repos/' + REPO + '/commits/main',
+    { 'User-Agent': 'TVDeck', Accept: 'application/vnd.github.sha' })
+    .then(function (sha) {
+      sha = sha.trim();
+      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('bad sha');
+      return get('https://cdn.jsdelivr.net/gh/' + REPO + '@' + sha + '/service/service.js').then(function (code) {
+        return { code: code, build: sha.slice(0, 12) };
+      });
+    })
+    .then(function (result) {
+      if (started) return;
+      started = true;
+      TVDECK_SERVICE_BUILD = result.build;
+      TVDECK_SERVICE_FRESH = true; // the fresh copy sees this and runs directly
+      try {
+        Function('require', result.code)(require);
+      } catch (e) {
+        TVDECK_SERVICE_BUILD = null;
+        started = false;
+        runLocal();
+      }
+    })
+    .catch(runLocal);
+})();
