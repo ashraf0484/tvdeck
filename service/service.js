@@ -494,7 +494,7 @@ function tvdeckService() {
   // getAppsInfo takes ~5 s on a TV (it returns ~370 entries), so the list is
   // cached in memory and on disk, served instantly, and refreshed behind.
   // -v2: icons now prefer the Smart Hub logos (bestIcon), so ignore lists cached before that.
-  var APPS_FILE = fs.existsSync(SHARE_DIR) ? SHARE_DIR + '/tvdeck-apps-v2.json' : pathLib.resolve('.tvdeck-apps-v2.json');
+  var APPS_FILE = fs.existsSync(SHARE_DIR) ? SHARE_DIR + '/tvdeck-apps-v3.json' : pathLib.resolve('.tvdeck-apps-v3.json');
   var appsCache = { at: 0, apps: null, pending: null };
   var APPS_MAX_AGE = 60 * 1000;
 
@@ -523,18 +523,47 @@ function tvdeckService() {
     return refreshApps();
   }
 
-  // Many apps report an empty or unreadable iconPath (seen on a 2019 TV), which left
-  // them as plain glyph tiles. Smart Hub keeps a 250x250 logo per app here, keyed by
-  // package id (most apps), full app id (e.g. AprZAARz4r.Jellyfin) or a short name.
+  // Many apps report an empty or unreadable iconPath, or a stock placeholder (seen on
+  // a 2019 TV: YouTube and Prime Video both point at the same generic image), which
+  // left plain tiles. Smart Hub keeps a 250x250 logo per app here. Its folders are
+  // named by package id (TizenBrew), full app id (AprZAARz4r.Jellyfin), an alias
+  // (webbrowser) or, for store apps, the store id (111299001912), which differs from
+  // the Tizen app id (9Ur5IzDKqV.TizenYouTube); the TV's REST API names a store id,
+  // so those are matched by app name.
   var FIRST_SCREEN = '/opt/share/webappservice/apps_icon/FirstScreen/';
   var FIRST_SCREEN_ALIASES = { 'org.tizen.browser': 'webbrowser' };
 
-  function bestIcon(info) {
+  // "Spotify - Music and Podcasts" and "spotify" -> "spotify"; "e-Manual" -> "emanual"
+  function normName(name) {
+    return String(name || '').toLowerCase().split(/\s+[-:–|]\s+/)[0].replace(/[^a-z0-9+]/g, '');
+  }
+
+  // Normalized app name -> Smart Hub logo path, from the TV's REST API (local only).
+  function firstScreenByName() {
+    var dirs;
+    try { dirs = fs.readdirSync(FIRST_SCREEN); } catch (e) { return Promise.resolve({}); }
+    var map = {};
+    return Promise.all(dirs.map(function (dir) {
+      var icon = FIRST_SCREEN + dir + '/250x250.png';
+      if (!fs.existsSync(icon)) return null;
+      return fetchFn('http://127.0.0.1:8001/api/v2/applications/' + encodeURIComponent(dir))
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (json) {
+          var key = json && normName(json.name);
+          if (key && !map[key]) map[key] = icon;
+        })
+        .catch(function () { /* not a store id */ });
+    })).then(function () { return map; });
+  }
+
+  function bestIcon(info, byName) {
     var id = String(info.id || '');
     var pkg = info.packageId || id.split('.')[0];
     var candidates = [];
     if (FIRST_SCREEN_ALIASES[id]) candidates.push(FIRST_SCREEN + FIRST_SCREEN_ALIASES[id] + '/250x250.png');
     candidates.push(FIRST_SCREEN + pkg + '/250x250.png', FIRST_SCREEN + id + '/250x250.png');
+    var named = byName && byName[normName(info.name)];
+    if (named) candidates.push(named);
     if (info.iconPath) candidates.push(iconFile(info.iconPath));
     for (var i = 0; i < candidates.length; i++) {
       try { if (fs.existsSync(candidates[i])) return candidates[i]; } catch (e) { /* unreadable */ }
@@ -548,18 +577,20 @@ function tvdeckService() {
 
   function fetchApps() {
     if (!HAS_TIZEN) return Promise.reject(new Error('Tizen API unavailable'));
-    return new Promise(function (resolve, reject) {
-      tizen.application.getAppsInfo(function (infos) {
-        resolve(infos.map(function (info) {
-          return {
-            id: info.id,
-            name: info.name,
-            icon: bestIcon(info),
-            categories: info.categories || [],
-            show: info.show !== false
-          };
-        }));
-      }, reject);
+    return firstScreenByName().then(function (byName) {
+      return new Promise(function (resolve, reject) {
+        tizen.application.getAppsInfo(function (infos) {
+          resolve(infos.map(function (info) {
+            return {
+              id: info.id,
+              name: info.name,
+              icon: bestIcon(info, byName),
+              categories: info.categories || [],
+              show: info.show !== false
+            };
+          }));
+        }, reject);
+      });
     });
   }
 
