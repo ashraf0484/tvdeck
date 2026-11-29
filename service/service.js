@@ -719,6 +719,18 @@ function tvdeckService() {
       if (!checkPin(url.query.pin)) return send(res, 403, { error: 'Wrong PIN' });
       return send(res, 200, publicSettings());
     }
+    // Diagnostics (PIN): which icon file each visible app resolved to and whether
+    // this service can read it. Added in this copy to debug missing tile logos.
+    if (route === 'GET /api/debug/icons') {
+      if (!checkPin(url.query.pin)) return send(res, 403, { error: 'Wrong PIN' });
+      return listApps().then(function (apps) {
+        send(res, 200, { apps: apps.filter(function (a) { return a.show; }).map(function (a) {
+          var r = { id: a.id, name: a.name, icon: a.icon, readable: false, bytes: 0 };
+          try { r.bytes = fs.readFileSync(a.icon).length; r.readable = true; } catch (e) { r.error = e.code || e.message; }
+          return r;
+        }) });
+      }).catch(fail(res));
+    }
     if (route === 'GET /api/favorites') {
       if (!checkPin(url.query.pin)) return send(res, 403, { error: 'Wrong PIN' });
       return send(res, 200, phoneSnapshot || { error: 'Open TVDeck to load favorites' });

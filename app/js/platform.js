@@ -81,23 +81,28 @@ var Platform = (function () {
     return infos
       .filter(function (info) { return info.name && isUserApp(info); })
       .map(function (info) {
-        return { id: info.id, name: shortName(info.name), icon: info.iconPath || info.icon || '', categories: info.categories || [] };
+        // Strip file:// so iconUrl() routes the path through the service.
+        var icon = String(info.icon || info.iconPath || '').replace(/^file:\/\//, '');
+        return { id: info.id, name: shortName(info.name), icon: icon, categories: info.categories || [] };
       })
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
   function listApps() {
     if (!IS_TV) return Promise.resolve(MOCK_APPS.slice());
-    if (HAS_TIZEN) {
-      return new Promise(function (resolve) {
-        tizen.application.getAppsInfo(function (infos) { appsError = null; resolve(tidyApps(infos)); },
-          function () { resolve([]); });
-      });
-    }
+    // Ask the service first even when this page has the Tizen API: the service
+    // picks readable Smart Hub logos (bestIcon), while the page's own iconPath
+    // values are often empty or unreadable, leaving plain glyph tiles.
     return service('/api/apps').then(function (res) {
       appsError = null;
       return tidyApps(res.apps);
     }, function () {
+      if (HAS_TIZEN) {
+        return new Promise(function (resolve) {
+          tizen.application.getAppsInfo(function (infos) { appsError = null; resolve(tidyApps(infos)); },
+            function () { resolve([]); });
+        });
+      }
       appsError = 'service';
       return [];
     });
