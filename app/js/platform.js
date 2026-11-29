@@ -241,7 +241,7 @@ var Platform = (function () {
     return match ? match[1] : null;
   }
 
-  var SERVICE = 'http://127.0.0.1:8085';
+  var SERVICE = 'http://127.0.0.1:8086'; // must match PORT in service/service.js
   var serviceUp = false;
 
   function service(path, body) {

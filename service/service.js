@@ -46,7 +46,8 @@ function tvdeckService() {
 
   var HAS_TIZEN = typeof tizen !== 'undefined' && !!tizen.application;
 
-  var PORT = 8085;
+  // 8086, not upstream's 8085: TizenTube's casting (DIAL) service already listens on 8085.
+  var PORT = 8086;
   var TV_HOST = (typeof process !== 'undefined' && process.env && process.env.TV_HOST) || '127.0.0.1';
   var ON_TV = TV_HOST === '127.0.0.1';
   var SHARE_DIR = '/home/owner/share';
@@ -880,70 +881,17 @@ function tvdeckService() {
   if (HAS_TIZEN) refreshApps().catch(function () {}); // warm the app cache
   http.createServer(function (req, res) {
     try { handle(req, res); } catch (e) { send(res, 500, { error: e.message }); }
+  }).on('error', function (e) {
+    // Without this handler a busy port throws an uncaught error that can take down
+    // TizenBrew's whole background process (and TizenTube with it).
+    console.log('[tvdeck] service could not listen on :' + PORT + ': ' + e.message);
   }).listen(PORT, '0.0.0.0', function () {
     console.log('[tvdeck] service listening on :' + PORT + ' (PIN ' + pin + ')');
   });
 }
 
 /*
- * Self-update. TizenBrew fetches this file through jsDelivr, whose cached
- * branch can trail GitHub by hours. So on start, look up the newest commit,
- * fetch this file from that exact commit (an immutable URL) and run it in
- * place of this copy. If anything fails, run this copy. Skipped in
- * development (TV_HOST set) and inside the fetched copy itself.
+ * Upstream replaced this file at start with the newest copy from the author's
+ * GitHub (self-update). Removed in this copy so only the reviewed code here runs.
  */
-(function () {
-  var REPO = 'AtfastrSlushyMaker/tvdeck';
-  var dev = typeof process !== 'undefined' && process.env && process.env.TV_HOST;
-  if (dev || typeof TVDECK_SERVICE_FRESH !== 'undefined') return tvdeckService();
-
-  var https = require('https');
-  var started = false;
-  function runLocal() {
-    if (started) return;
-    started = true;
-    tvdeckService();
-  }
-  function get(url, headers) {
-    return new Promise(function (resolve, reject) {
-      var req = https.get(url, { headers: headers || {} }, function (res) {
-        var chunks = [];
-        res.on('data', function (c) { chunks.push(c); });
-        res.on('end', function () {
-          var body = Buffer.concat(chunks).toString('utf8');
-          if (res.statusCode === 200) resolve(body); else reject(new Error('HTTP ' + res.statusCode));
-        });
-      });
-      req.on('error', reject);
-      req.setTimeout(6000, function () { req.abort(); reject(new Error('timeout')); });
-    });
-  }
-
-  setTimeout(runLocal, 10000); // never stay down because GitHub is slow
-  get('https://api.github.com/repos/' + REPO + '/commits/main',
-    { 'User-Agent': 'TVDeck', Accept: 'application/vnd.github.sha' })
-    .then(function (sha) {
-      sha = sha.trim();
-      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('bad sha');
-      return get('https://cdn.jsdelivr.net/gh/' + REPO + '@' + sha + '/service/service.js').then(function (code) {
-        return { code: code, build: sha.slice(0, 12) };
-      });
-    })
-    .then(function (result) {
-      if (started) return;
-      started = true;
-      TVDECK_SERVICE_BUILD = result.build;
-      TVDECK_SERVICE_FRESH = true; // the fresh copy sees this and runs directly
-      // Function() runs in this sandbox's global scope, so `tizen` resolves
-      // as it does for this copy; `require` is passed in (it is module-scoped
-      // in plain Node).
-      try {
-        Function('require', result.code)(require);
-      } catch (e) {
-        TVDECK_SERVICE_BUILD = null;
-        started = false;
-        runLocal();
-      }
-    })
-    .catch(runLocal);
-})();
+tvdeckService();
