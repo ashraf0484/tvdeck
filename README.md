@@ -1,3 +1,9 @@
+> **Personal copy of [TVDeck](https://github.com/AtfastrSlushyMaker/tvdeck) 0.2.2** (MIT, by Malek Bsaissa).
+> Changes: the background service uses port **8086** instead of 8085, so it runs alongside
+> TizenTube (whose casting service owns 8085); a busy port no longer crashes TizenBrew's service;
+> and the start-up self-update from the upstream repo is removed.
+> Install in TizenBrew: Module Manager → Add GitHub module → `ashraf0484/tvdeck`.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/tvdeck-wordmark.png">
