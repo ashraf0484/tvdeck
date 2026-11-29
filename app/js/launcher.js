@@ -102,8 +102,11 @@
   function catalog() {
     var items = {};
     data.apps.forEach(function (app) {
-      items['app:' + app.id] = { key: 'app:' + app.id, kind: 'app', name: app.name, icon: app.icon, ref: app,
-        fallbackIcon: Platform.knownArt(app.name),
+      // Prefer bundled full-tile artwork for well-known apps: the TV's Smart Hub logos
+      // are square with transparent corners, so they render small on a plain tile.
+      var art = Platform.knownArt(app.name);
+      items['app:' + app.id] = { key: 'app:' + app.id, kind: 'app', name: app.name, icon: art || app.icon, ref: app,
+        fallbackIcon: art ? app.icon : '',
         category: Categories.categorize(app, Store.get('appCategories')) };
     });
     data.modules.forEach(function (mod) {
